@@ -105,12 +105,12 @@ enum RexChrome {
     let e = compact ? 0.0 : 8.0
     var i = compact
       ? Insets(top: 41, left: e, right: e, bottom: e, gap: 2, header: 35, radius: 0)
-      : Insets(top: 46, left: e, right: e, bottom: e, gap: 8, header: 36, radius: 10)
+      : Insets(top: 52, left: e, right: e, bottom: e, gap: 8, header: 30, radius: 10)
     let headers = value("paneHeaderVisibility") as? String
       ?? (((value("showsPaneHeaders") as? NSNumber)?.boolValue ?? true) ? "always" : "never")
     if headers != "always" { i.header = 0; i.floatHeader = 0 }
     let toolbar = value("toolbarBehavior") as? String ?? "alwaysShow"
-    i.floatTop = i.top - e
+    i.floatTop = compact ? 41 : 38
     if value("tabStyle") as? String != "vertical", toolbar != "alwaysShow" { i.top = e; i.floatTop = 0 }
     if value("tabStyle") as? String == "vertical" {
       i.top = e
