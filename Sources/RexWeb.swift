@@ -207,6 +207,13 @@ final class OverlayWindow: NSWindow {
   override var canBecomeMain: Bool { true }
 }
 
+final class RootView: NSView {
+  override var wantsUpdateLayer: Bool { true }
+  override func updateLayer() {
+    layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+  }
+}
+
 final class FieldBox: NSBox {
   weak var field: NSTextField?
   override func mouseDown(with event: NSEvent) {
@@ -261,12 +268,11 @@ final class Panel: NSObject, WKNavigationDelegate, WKUIDelegate, NSTextFieldDele
     window.isOpaque = false
     window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-    let root = NSView()
+    let root = RootView()
     root.wantsLayer = true
     root.layer?.cornerRadius = 10
     root.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     root.layer?.masksToBounds = true
-    root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
     window.contentView = root
 
     web.navigationDelegate = self
