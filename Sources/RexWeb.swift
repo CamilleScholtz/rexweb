@@ -224,6 +224,7 @@ final class Panel: NSObject, WKNavigationDelegate, WKUIDelegate, NSTextFieldDele
   var visible = false
   var parked = false
   var rexGoneSince: Date?
+  var strandedSince: Date?
   var lastFrame = NSRect.zero
   var layoutKey = ""
   var settleUntil = Date.distantPast
@@ -607,7 +608,7 @@ enum ChromeCookies {
   }
 }
 
-struct RexWindow { let number: Int; let name: String; let bounds: CGRect }
+struct RexWindow { let number: Int; let name: String; var bounds: CGRect }
 
 final class Tracker {
   var views: [String: [String: Any]] = [:]
@@ -751,21 +752,22 @@ final class Tracker {
     return out
   }
 
-  static func rexWindows() -> (rex: [RexWindow], order: [Int]) {
+  static func rexWindows() -> (rex: [RexWindow], order: [Int], bounds: [Int: CGRect]) {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
     var rex: [RexWindow] = []
     var order: [Int] = []
+    var bounds: [Int: CGRect] = [:]
     for w in list {
       guard let n = w[kCGWindowNumber as String] as? Int else { continue }
       order.append(n)
+      guard let bd = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: bd) else { continue }
+      bounds[n] = r
       let owner = w[kCGWindowOwnerName as String] as? String ?? ""
       let layer = w[kCGWindowLayer as String] as? Int ?? 0
-      guard layer == 0, owner == "Rex" || owner.hasPrefix("Rex ") else { continue }
-      guard let bd = w[kCGWindowBounds as String] as? NSDictionary,
-            let r = CGRect(dictionaryRepresentation: bd), r.width > 200, r.height > 200 else { continue }
+      guard layer == 0, owner == "Rex" || owner.hasPrefix("Rex "), r.width > 200, r.height > 200 else { continue }
       rex.append(RexWindow(number: n, name: w[kCGWindowName as String] as? String ?? "", bounds: r))
     }
-    return (rex, order)
+    return (rex, order, bounds)
   }
 
   static func placement(of id: String, in view: [String: Any]) -> (rect: CGRect, floating: Bool)? {
@@ -814,7 +816,7 @@ final class Tracker {
   func tick() {
     let panels = App.shared.panels.values
     if panels.isEmpty { return }
-    let (rexWins, order) = Tracker.rexWindows()
+    let (rexWins, order, onScreen) = Tracker.rexWindows()
     let rexActive = NSWorkspace.shared.frontmostApplication?.bundleIdentifier?.hasPrefix("com.superlogical.rex") == true
     let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
 
@@ -822,13 +824,23 @@ final class Tracker {
       guard displayed[p.id] == true, let v = views[p.session], let place = Tracker.placement(of: p.id, in: v) else { hide(p); continue }
       let ins = insets
       let frac = place.rect
-      guard let rw = window(for: p, place, v, rexWins, primaryHeight) else { park(p); continue }
+      let shown = onScreen[p.window.windowNumber]
+      guard var rw = window(for: p, place, v, rexWins, primaryHeight) else { park(p, onScreen: shown != nil); continue }
       p.rexGoneSince = nil
       if p.parked {
         p.parked = false
-        if !p.window.isOnActiveSpace { p.window.orderOut(nil) }
-      } else if p.visible, !p.window.isOnActiveSpace {
-        hide(p)
+        if shown == nil { p.window.orderOut(nil) }
+      } else if p.visible, shown == nil {
+        let since = p.strandedSince ?? Date()
+        p.strandedSince = since
+        if Date().timeIntervalSince(since) > 0.3 { hide(p) }
+      } else {
+        p.strandedSince = nil
+      }
+      if let shown {
+        let f = p.window.frame
+        let dx = shown.minX - f.minX, dy = shown.minY - (primaryHeight - f.maxY)
+        if abs(dx) >= 1 || abs(dy) >= 1 { rw.bounds = rw.bounds.offsetBy(dx: -dx, dy: -dy) }
       }
 
       let key = "\(frac) \(place.floating) \(ins) \(rw.number)"
@@ -933,11 +945,12 @@ final class Tracker {
     p.visible = false
     p.parked = false
     p.rexGoneSince = nil
+    p.strandedSince = nil
   }
 
-  func park(_ p: Panel) {
+  func park(_ p: Panel, onScreen: Bool) {
     guard p.visible || p.parked else { return }
-    if !p.window.isOnActiveSpace {
+    if !onScreen {
       p.visible = false
       p.parked = true
       return
